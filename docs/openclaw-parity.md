@@ -16,7 +16,7 @@ The new `openclaw` model-provider adapter calls Gateway `/v1/chat/completions` a
 | Durable background tasks | Research jobs and owner-enabled weekly draft | Add cancellation, progress receipts, recovery, and arbitrary bounded tasks. Test worker crash/restart and no duplicate external action. |
 | Memory | Explicit user-controlled records | Add provenance, edit/delete, retrieval boundaries per user/company. Test deletion removes future recall. |
 | Skills and tools | Five draft-only operating tools and narrow physics checker | Introduce signed/allowlisted tool manifests, typed input validation, and per-tool approval. Test unauthorized send/pay/shell denial. |
-| Browser and computer | Planned | Run in isolated browser/desktop workers with scoped credentials and recorded actions. Test permission and teardown. |
+| Browser and computer | Windows-local read-only openSkydive MCP connector in source; not installed or live-tested | Add paired device identity and owner-approved, logged actions before any clicking or typing. Test permission and teardown on a real Windows desktop. |
 | Coding | Planned | Ephemeral container/worktree per job, resource/network limits, reviewable diff and owner approval before merge/deploy. Test escape and cleanup. |
 | Channels and devices | FRIDAY website only | Pair channel/device identities to FRIDAY users; no shared Gateway token. Test revocation and company separation. |
 | Voice | Browser dictation and speech synthesis | Add duplex audio sessions and voice state, with consent and transcript controls. Test a complete spoken task. |

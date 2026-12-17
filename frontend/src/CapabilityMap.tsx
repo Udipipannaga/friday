@@ -56,7 +56,7 @@ const departments: Department[] = [
     id: 'engineering', title: 'Engineering', description: 'Code and controlled tools', symbol: '⌘', color: '#b9a1ff', x: 840, y: 345,
     capabilities: [
       {id: 'coding', title: 'Isolated coding workspace', summary: 'Scoped file access, diffs and tests.', detail: 'No isolated coding runtime, repository authorization flow, or reviewed patch workflow is active in FRIDAY.', phase: 'planned'},
-      {id: 'computer-use', title: 'Browser & computer use', summary: 'Explicit permissions and observable actions.', detail: 'FRIDAY does not currently control a browser or computer. This will need isolated execution, approval boundaries, and an auditable activity record.', phase: 'planned', key: 'computer_use'},
+      {id: 'computer-use', title: 'Browser & computer use', summary: 'Explicit permissions and observable actions.', detail: 'A Windows-local read-only openSkydive MCP bridge is in source and tested against a protocol fixture. It is not installed or enabled here. Clicking, typing and autonomous desktop action still need a paired device, per-step approvals and live testing.', phase: 'planned', key: 'computer_use', reference: {label: 'View openSkydive source', url: 'https://github.com/ThinkFlowLab/openSkydive'}},
     ],
   },
   {
@@ -94,7 +94,7 @@ const departments: Department[] = [
   {
     id: 'extensions', title: 'Extensions', description: 'Apps and physical devices', symbol: '◎', color: '#8dc2ed', x: 245, y: 155,
     capabilities: [
-      {id: 'windows', title: 'Windows companion', summary: 'A local bridge to the desktop.', detail: 'The current web app opens on Windows. A native Windows companion and local computer permissions are not implemented.', phase: 'planned'},
+      {id: 'windows', title: 'Windows companion', summary: 'A local bridge to the desktop.', detail: 'FRIDAY has a read-only local MCP connector for openSkydive on Windows. This hosted Linux server cannot see or operate your laptop; pairing and remote relay remain planned.', phase: 'planned'},
       {id: 'mobile', title: 'Android & iOS apps', summary: 'FRIDAY beyond the browser.', detail: 'Native mobile apps and secure mobile sessions are planned. Today FRIDAY is a responsive web app.', phase: 'planned', key: 'mobile_apps'},
       {id: 'wearables', title: 'Glasses, watch & robot', summary: 'Future connected devices.', detail: 'No glasses, watch or robot device is paired. Future connections need device identity, constrained permissions and live validation.', phase: 'planned', key: 'device_pairing'},
     ],
@@ -254,3 +254,4 @@ export function CapabilityMap({status, connected, motion, onChat, onResearch, on
     <p className="atlas-footnote">Status describes FRIDAY’s implementation and configuration, not third-party model performance. Referenced projects are not connected until integrated and tested.</p>
   </section>;
 }
+

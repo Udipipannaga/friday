@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
-from . import db, providers, physics, operating, study_review, memory, retrieval
+from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
 from .config import settings
 from .execution import TERMINAL, event
 
@@ -286,8 +286,37 @@ def status(user: User):
             'voice': 'browser TTS available; dictation depends on browser speech recognition',
             'openclaw_gateway': 'one isolated text reply tested; production integration and approval-controlled tools not configured',
             'operating_desks': 'implemented; owner-only, record-backed templates; no send or payment',
-            'memory': 'explicit user-controlled memories implemented for later chats; automatic extraction planned', 'computer_use': 'planned', 'coding_sandbox': 'planned',
+            'memory': 'explicit user-controlled memories implemented for later chats; automatic extraction planned',
+            'computer_use': 'Windows-local openSkydive read-only MCP bridge in source; unconfigured until installed and enabled; action control planned',
+            'coding_sandbox': 'planned',
             'business_integrations': 'planned', 'mobile_apps': 'planned', 'device_pairing': 'planned'}}
+
+
+class DesktopObserveInput(BaseModel):
+    app: str = Field(default='', max_length=80, pattern=r'^[\w .-]*$')
+
+
+@app.get('/api/desktop/status')
+def desktop_status(user: User):
+    owner_only(user)
+    state = desktop.connector_state(settings.desktop_enabled)
+    if not state['enabled']:
+        return {**state, 'task': None}
+    try:
+        return {**state, 'task': desktop.read_status(desktop.require_connector(settings.desktop_enabled))}
+    except desktop.DesktopUnavailable as exc:
+        return {**state, 'task': None, 'error': str(exc)}
+
+
+@app.post('/api/desktop/observe')
+def desktop_observe(body: DesktopObserveInput, user: User):
+    owner_only(user)
+    try:
+        executable = desktop.require_connector(settings.desktop_enabled)
+        return {'text': desktop.observe(executable, body.app.strip()), 'app': body.app.strip(),
+                'mode': 'read_only', 'stored': False}
+    except desktop.DesktopUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post('/api/physics/check')

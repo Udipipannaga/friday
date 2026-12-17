@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     ollama_url: str = 'http://ollama:11434'
     openclaw_url: str = 'http://openclaw:18789'
     openclaw_token: str = ''
+    desktop_enabled: bool = False
     search_key: str = ''
     daily_jobs: int = 30
     max_active_jobs: int = 3
