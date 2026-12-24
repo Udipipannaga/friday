@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     openclaw_url: str = 'http://openclaw:18789'
     openclaw_token: str = ''
     desktop_enabled: bool = False
+    native_desktop_enabled: bool = False
+    media_enabled: bool = False
+    media_image_key: str = ''
+    media_video_key: str = ''
     search_key: str = ''
     daily_jobs: int = 30
     max_active_jobs: int = 3

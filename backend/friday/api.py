@@ -14,6 +14,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
+from . import native_desktop, media
 from .config import settings
 from .execution import TERMINAL, event
 
@@ -46,7 +47,7 @@ async def browser_security(request: Request, call_next):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Frame-Options'] = 'DENY'
-    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -287,7 +288,7 @@ def status(user: User):
             'openclaw_gateway': 'one isolated text reply tested; production integration and approval-controlled tools not configured',
             'operating_desks': 'implemented; owner-only, record-backed templates; no send or payment',
             'memory': 'explicit user-controlled memories implemented for later chats; automatic extraction planned',
-            'computer_use': 'Windows-local openSkydive read-only MCP bridge in source; unconfigured until installed and enabled; action control planned',
+            'computer_use': 'Windows-local read-only bridge and optional bounded native instant commands; real Windows verification pending',
             'coding_sandbox': 'planned',
             'business_integrations': 'planned', 'mobile_apps': 'planned', 'device_pairing': 'planned'}}
 
@@ -317,6 +318,76 @@ def desktop_observe(body: DesktopObserveInput, user: User):
                 'mode': 'read_only', 'stored': False}
     except desktop.DesktopUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+class NativeDesktopCommand(BaseModel):
+    command: str = Field(min_length=1, max_length=300)
+
+
+class NativeDesktopConfirmation(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+def native_desktop_allowed(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Native desktop control is disabled or not a local Windows session.')
+
+
+@app.get('/api/desktop/native/status')
+def native_desktop_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'enabled': native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
+            'mode': 'explicit_preview', 'live_tested': False,
+            'commands': ['open Notepad', 'open Calculator', 'open Notepad and type hello']}
+
+
+@app.post('/api/desktop/native/preview')
+def native_desktop_preview(body: NativeDesktopCommand, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.preview(user.email, body.command)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/confirm')
+def native_desktop_confirm(body: NativeDesktopConfirmation, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.confirm(user.email, body.token)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/media/status')
+def media_status(user: User):
+    owner_only(user)
+    return media.configuration(settings)
+
+
+@app.post('/api/media/generate')
+def media_generate(body: media.MediaInput, user: User, s: DB):
+    owner_only(user)
+    if not media.configuration(settings)[body.kind]['configured']:
+        raise HTTPException(503, 'Enable the studio and configure the selected provider on the server.')
+    if body.kind == 'video' and body.aspect == 'square':
+        raise HTTPException(422, 'Choose landscape or portrait for video.')
+    # Charge the existing daily submission quota before the one provider call.
+    # Never retry automatically, even if a billed operation times out.
+    day = int(time.time() // 86400)
+    s.execute(update(db.User).where(db.User.id == user.id, db.User.quota_day != day).values(quota_day=day, quota_used=0))
+    reserved = s.execute(update(db.User).where(db.User.id == user.id, db.User.quota_used < settings.daily_jobs).values(quota_used=db.User.quota_used + 1))
+    if reserved.rowcount != 1:
+        s.rollback()
+        raise HTTPException(429, 'Daily job limit reached.')
+    s.commit()
+    try:
+        return media.generate(settings, body)
+    except media.MediaError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.post('/api/physics/check')

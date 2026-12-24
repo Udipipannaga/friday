@@ -12,6 +12,11 @@ The hosted private instance is at [https://frieday.tech](https://frieday.tech). 
 
 **Windows desktop direction:** a [read-only openSkydive MCP bridge](docs/openskydive-integration.md) is available in source for a local Windows FRIDAY instance. It is off by default and has only been tested against a protocol fixture. The hosted VPS has no access to the owner's laptop; voice-driven desktop actions and device pairing remain planned.
 
+## Optional December integration previews
+
+- [Native desktop commands](docs/native-desktop.md), adapted from Freefall: owner-confirmed Notepad/Calculator commands, local Windows only and off by default.
+- [Media studio](docs/media-studio.md), adapted from Open Generative AI: optional owner-approved image and video requests. Provider access and costs are separate; off by default.
+
 ## Start on Windows
 
 Prerequisites: Python 3.14, Node.js 24, npm. Run from this folder:
