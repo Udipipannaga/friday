@@ -18,3 +18,5 @@ playwright-report/
 *.dump
 .cache/
 private-evaluation/
+
+/backend/desktop-scratch/

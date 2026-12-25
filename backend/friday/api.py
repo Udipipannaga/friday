@@ -329,6 +329,10 @@ class NativeDesktopConfirmation(BaseModel):
     token: str = Field(min_length=20, max_length=100)
 
 
+class NativeDesktopGuide(BaseModel):
+    commands: list[str] = Field(min_length=1, max_length=5)
+
+
 def native_desktop_allowed(request: Request, user: User):
     owner_only(user)
     peer = request.client.host if request.client else None
@@ -342,7 +346,7 @@ def native_desktop_status(request: Request, user: User):
     peer = request.client.host if request.client else None
     return {'enabled': native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
             'mode': 'explicit_preview', 'live_tested': False,
-            'commands': ['open Notepad', 'open Calculator', 'open Notepad and type hello']}
+            'commands': native_desktop.COMMANDS}
 
 
 @app.post('/api/desktop/native/preview')
@@ -352,6 +356,24 @@ def native_desktop_preview(body: NativeDesktopCommand, request: Request, user: U
         return native_desktop.preview(user.email, body.command)
     except native_desktop.NativeDesktopError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/guide')
+def native_desktop_guide(body: NativeDesktopGuide, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return {'steps': native_desktop.guide(body.commands), 'mode': 'guide', 'executed': False}
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/cancel')
+def native_desktop_cancel(body: NativeDesktopConfirmation, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.cancel(user.email, body.token)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post('/api/desktop/native/confirm')

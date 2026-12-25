@@ -16,6 +16,10 @@ The hosted private instance is at [https://frieday.tech](https://frieday.tech). 
 
 A separately installable Android companion is available in source under [android/](android/README.md). It uses the existing hosted HTTPS interface; it does not run models locally or include unpublished server changes. APK compilation, signing and navigation-policy checks passed; handset and live sign-in testing are still pending.
 
+## Freefall desktop engine
+
+[Complete pinned upstream Freefall source](third_party/freefall) (MIT, v0.3.1) is linked as a Git submodule, not automatically installed or activated. [FRIDAY desktop feature notes](docs/freefall-engine.md) describe fixed Google/YouTube/VS Code launches, scratch Python templates and safe guide previews, plus full-engine integration boundaries.
+
 ## Optional December integration previews
 
 - [Native desktop commands](docs/native-desktop.md), adapted from Freefall: owner-confirmed Notepad/Calculator commands, local Windows only and off by default.

@@ -3,9 +3,10 @@
 The no-model instant grammar and Unicode SendInput design are adapted from
 Freefall v0.3.1 (88520b21), MIT, © 2026 Freefall contributors. License:
 docs/third-party/Freefall-LICENSE.txt. This is intentionally not Freefall's
-unrestricted planner: only Notepad/Calculator launch and plain Notepad text.
+unrestricted planner: exact approved app, website, and scratch-code commands.
 """
 from dataclasses import dataclass
+import ast
 import ctypes
 from ctypes import wintypes
 import os
@@ -15,6 +16,7 @@ import re
 import secrets
 import subprocess
 import threading
+import tempfile
 import time
 from urllib.parse import urlsplit
 
@@ -27,32 +29,71 @@ class NativeDesktopError(Exception):
 class Plan:
     app: str
     text: str = ''
+    action: str = 'launch'
+    filename: str = ''
 
     def as_dict(self):
+        action = 'scratch_note' if self.app == 'notepad' and self.text else self.action
         return {'app': self.app, 'text': self.text, 'mode': 'explicit_preview',
-                'requires_focus': bool(self.text)}
+                'action': action, 'filename': self.filename or ('note.txt' if action == 'scratch_note' else ''),
+                'url': WEBSITES.get(self.app, '') if action == 'website' else '',
+                'requires_focus': False}
 
 
-# Adapted from Freefall's exact-match instant grammar, narrowed to two apps.
-# The captured payload is literal text, not another command or shell string.
-_OPEN = re.compile(r'^(?:please\s+)?open\s+(notepad|calculator)(?:\s+and\s+type\s+(.+))?$', re.I)
+# Freefall's exact-match intent design, scoped to explicit launch destinations.
+# Never interpret captured text as a shell command or executable path.
+WEBSITES = {'google': 'https://www.google.com/', 'youtube': 'https://www.youtube.com/'}
+_CODE_TEMPLATES = {
+    'hello world': ('hello_world.py', 'print("Hello, world!")\n'),
+    'addition': ('addition.py', 'def add(a, b):\n    return a + b\n\nprint(add(2, 3))\n'),
+    'calculator': ('calculator.py', 'def calculate(a, op, b):\n    if op == "+":\n        return a + b\n    if op == "-":\n        return a - b\n    if op == "*":\n        return a * b\n    if op == "/":\n        if b == 0:\n            raise ValueError("Cannot divide by zero")\n        return a / b\n    raise ValueError("Unknown operator")\n\nprint(calculate(10, "+", 5))\n'),
+    'factorial': ('factorial.py', 'def factorial(n):\n    if n < 0:\n        raise ValueError("Use a nonnegative integer")\n    result = 1\n    for i in range(2, n + 1):\n        result *= i\n    return result\n\nprint(factorial(5))\n'),
+    'fibonacci': ('fibonacci.py', 'def fibonacci(n):\n    a, b = 0, 1\n    for _ in range(n):\n        yield a\n        a, b = b, a + b\n\nprint(list(fibonacci(10)))\n'),
+}
+_OPEN = re.compile(r'^(?:please\s+)?open\s+(notepad|calculator|google|youtube|vs code|vscode|visual studio code)(?:\s+and\s+type\s+(.+))?$', re.I)
 _TYPE = re.compile(r'^(?:please\s+)?type\s+(.+)$', re.I)
+_CODE = re.compile(r'^(?:please\s+)?(?:create|write)\s+(?:a\s+)?python\s+(?:code\s+for\s+|program\s+for\s+|code\s+to\s+print\s+)?(hello world|addition|calculator|factorial|fibonacci)$', re.I)
+_LITERAL_CODE = re.compile(r'^(?:please\s+)?write\s+python\s+code:\s*(.+)$', re.I)
+COMMANDS = ['open Notepad', 'open Calculator', 'open Google', 'open YouTube', 'open VS Code',
+            'open Notepad and type hello', 'create Python hello world',
+            'write Python code for calculator', 'write Python code: print(42)']
+
+
+def checked_python(text: str) -> str:
+    # Syntax validation is not execution, security analysis, or a quality guarantee.
+    try:
+        ast.parse(text)
+    except (SyntaxError, ValueError) as exc:
+        raise NativeDesktopError('Python syntax is invalid; review the code before saving.') from exc
+    return text
 
 
 def parse(command: str) -> Plan:
     if len(command) > 300 or any(ord(ch) < 32 for ch in command):
         raise NativeDesktopError('Enter one line, up to 300 characters.')
     command = command.strip()
-    match = _OPEN.fullmatch(command)
-    if match:
+    if match := _CODE.fullmatch(command):
+        name, text = _CODE_TEMPLATES[match.group(1).lower()]
+        return Plan('vscode', checked_python(text), 'code_file', name)
+    if match := _LITERAL_CODE.fullmatch(command):
+        return Plan('vscode', checked_python(match.group(1) + '\n'), 'code_file', 'snippet.py')
+    if match := _OPEN.fullmatch(command):
         app, text = match.group(1).lower(), match.group(2) or ''
-        if app == 'calculator' and text:
-            raise NativeDesktopError('Typing is restricted to Notepad.')
-        return Plan(app, text)
-    match = _TYPE.fullmatch(command)
-    if match:
+        if app in {'vs code', 'vscode', 'visual studio code'}:
+            app = 'vscode'
+        if app != 'notepad' and text:
+            raise NativeDesktopError('Literal note text is restricted to a new scratch Notepad file.')
+        return Plan(app, text, 'website' if app in WEBSITES else 'launch')
+    if match := _TYPE.fullmatch(command):
         return Plan('notepad', match.group(1))
-    raise NativeDesktopError('Try “open Notepad”, “open Calculator”, or “open Notepad and type hello”. Other commands are not enabled.')
+    raise NativeDesktopError('Try open Google, open YouTube, open VS Code, create Python hello world, or open Notepad. Other commands are not enabled.')
+
+
+def guide(commands: list[str]) -> list[dict]:
+    if not 1 <= len(commands) <= 5:
+        raise NativeDesktopError('Enter one to five commands, one per line.')
+    # A guide is a preview only. Does not issue tokens or run anything.
+    return [parse(command).as_dict() for command in commands]
 
 
 def is_local(enabled: bool, origin: str, peer: str | None) -> bool:
@@ -78,6 +119,15 @@ def preview(owner: str, command: str) -> dict:
                 del _pending[key]
         _pending[token] = (owner, now + 60, plan)
     return {'token': token, 'expires_in': 60, **plan.as_dict()}
+
+
+def cancel(owner: str, token: str) -> dict:
+    with _lock:
+        item = _pending.get(token)
+        if not item or item[0] != owner:
+            raise NativeDesktopError('Preview expired or unavailable.')
+        del _pending[token]
+    return {'cancelled': True}
 
 
 def confirm(owner: str, token: str) -> dict:
@@ -206,28 +256,96 @@ class WindowsInput:
             time.sleep(0.015)
 
 
-def execute(plan: Plan) -> dict:
-    if platform.system() != 'Windows':
-        raise NativeDesktopError('Native desktop actions require local Windows.')
-    if plan.app not in {'notepad', 'calculator'} or (plan.app != 'notepad' and plan.text):
-        raise NativeDesktopError('This desktop action is not allowlisted.')
-    if len(plan.text) > 300 or any(ord(ch) < 32 for ch in plan.text):
-        raise NativeDesktopError('Text is not a bounded single line.')
-    root = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32'
-    exe = root / ('notepad.exe' if plan.app == 'notepad' else 'calc.exe')
+def _vscode_executable() -> Path | None:
+    # Only a known installed application's entrypoint; never use a PATH command
+    # from model output, shell flags, or arbitrary filesystem locations.
+    candidates = []
+    if root := os.environ.get('LOCALAPPDATA'):
+        candidates.append(Path(root) / 'Programs' / 'Microsoft VS Code' / 'Code.exe')
+    for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
+        if root := os.environ.get(variable):
+            candidates.append(Path(root) / 'Microsoft VS Code' / 'Code.exe')
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def _scratch_file(filename: str, text: str) -> Path:
+    if filename not in {'note.txt', 'snippet.py', *(name for name, _ in _CODE_TEMPLATES.values())}:
+        raise NativeDesktopError('Unsupported scratch filename.')
+    # Unique private directory; never write to an existing/open document.
+    base = Path(__file__).resolve().parents[1] / 'desktop-scratch'
+    base.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix='friday-', dir=base))
+    path = folder / filename
+    with path.open('x', encoding='utf-8', newline='\n') as stream:
+        stream.write(text)
+    return path
+
+
+def _launch(exe: Path, extra: list[str] | None = None) -> None:
     if not exe.is_file():
         raise NativeDesktopError('The selected Windows app is unavailable.')
     try:
-        subprocess.Popen([str(exe)], shell=False)
+        subprocess.Popen([str(exe), *(extra or [])], shell=False)
     except OSError as exc:
         raise NativeDesktopError('Windows could not launch the app.') from exc
-    if plan.text:
-        adapter = WindowsInput()
-        deadline = time.monotonic() + 5
-        while adapter.foreground_notepad() is None and time.monotonic() < deadline:
-            if adapter.interrupted():
-                raise NativeDesktopError('Typing cancelled. Notepad may have opened.')
-            time.sleep(0.1)
-        adapter.type_literal(plan.text)
-    return {'app': plan.app, 'launch_requested': True, 'characters_sent': len(plan.text),
-            'verified_app_output': False, 'stored': False}
+
+
+def execute(plan: Plan) -> dict:
+    if platform.system() != 'Windows':
+        raise NativeDesktopError('Native desktop actions require local Windows.')
+    started = time.monotonic()
+    root = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32'
+    result = {'app': plan.app, 'launch_requested': False, 'characters_sent': 0,
+              'verified_app_output': False, 'stored': False, 'action': plan.action}
+    if plan.action == 'website' and plan.app in WEBSITES and not plan.text and not plan.filename:
+        try:
+            # Only two fixed, reviewed HTTPS destinations, with normal OS browser handling.
+            os.startfile(WEBSITES[plan.app])
+        except OSError as exc:
+            raise NativeDesktopError('Windows could not open the default browser.') from exc
+        result.update(launch_requested=True, url=WEBSITES[plan.app])
+    elif plan.action == 'code_file' and plan.app == 'vscode' and plan.filename:
+        if len(plan.text) > 2000:
+            raise NativeDesktopError('Code preview exceeds the scratch-file limit.')
+        checked_python(plan.text)
+        path = _scratch_file(plan.filename, plan.text)
+        editor = _vscode_executable()
+        if editor is None:
+            editor = root / 'notepad.exe'
+        try:
+            _launch(editor, [str(path)])
+            result.update(launch_requested=True)
+        except NativeDesktopError:
+            # File creation succeeded; do not lose it or claim the editor opened.
+            pass
+        result.update(stored=True, scratch_path=str(path), editor=editor.name,
+                      code_source='built_in_template' if plan.filename != 'snippet.py' else 'literal_user_code',
+                      code_executed=False, syntax_valid=True, characters_saved=len(plan.text))
+    elif plan.action == 'launch' and plan.app in {'calculator', 'notepad', 'vscode'} and not plan.filename:
+        if plan.text and plan.app != 'notepad':
+            raise NativeDesktopError('Text requires a scratch Notepad note.')
+        if len(plan.text) > 300 or any(ord(ch) < 32 for ch in plan.text):
+            raise NativeDesktopError('Text is not a bounded single line.')
+        if plan.app == 'vscode':
+            editor = _vscode_executable()
+            if editor is None:
+                raise NativeDesktopError('VS Code is not installed in a supported Windows location.')
+            _launch(editor)
+            result.update(launch_requested=True)
+        elif plan.text:
+            # Windows 11 may restore existing Notepad tabs. Opening our own unique
+            # file avoids sending keys into an existing unsaved user document.
+            path = _scratch_file('note.txt', plan.text)
+            try:
+                _launch(root / 'notepad.exe', [str(path)])
+                result.update(launch_requested=True)
+            except NativeDesktopError:
+                pass
+            result.update(action='scratch_note', stored=True, scratch_path=str(path),
+                          characters_saved=len(plan.text), editor='notepad.exe')
+        else:
+            _launch(root / ('notepad.exe' if plan.app == 'notepad' else 'calc.exe'))
+            result.update(launch_requested=True)
+    else:
+        raise NativeDesktopError('This desktop action is not allowlisted.')
+    return {**result, 'elapsed_ms': round((time.monotonic() - started) * 1000, 1)}
