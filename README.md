@@ -12,6 +12,10 @@ The hosted private instance is at [https://frieday.tech](https://frieday.tech). 
 
 **Windows desktop direction:** a [read-only openSkydive MCP bridge](docs/openskydive-integration.md) is available in source for a local Windows FRIDAY instance. It is off by default and has only been tested against a protocol fixture. The hosted VPS has no access to the owner's laptop; voice-driven desktop actions and device pairing remain planned.
 
+## Android private app preview
+
+A separately installable Android companion is available in source under [android/](android/README.md). It uses the existing hosted HTTPS interface; it does not run models locally or include unpublished server changes. APK compilation, signing and navigation-policy checks passed; handset and live sign-in testing are still pending.
+
 ## Optional December integration previews
 
 - [Native desktop commands](docs/native-desktop.md), adapted from Freefall: owner-confirmed Notepad/Calculator commands, local Windows only and off by default.
