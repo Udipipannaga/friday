@@ -262,7 +262,7 @@ def _vscode_executable() -> Path | None:
     candidates = []
     if root := os.environ.get('LOCALAPPDATA'):
         candidates.append(Path(root) / 'Programs' / 'Microsoft VS Code' / 'Code.exe')
-    for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
+    # The per-user install may be present even when a packaged launcher has a redirected LOCALAPPDATA.\n    candidates.append(Path.home() / 'AppData' / 'Local' / 'Programs' / 'Microsoft VS Code' / 'Code.exe')\n    for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
         if root := os.environ.get(variable):
             candidates.append(Path(root) / 'Microsoft VS Code' / 'Code.exe')
     return next((path for path in candidates if path.is_file()), None)
