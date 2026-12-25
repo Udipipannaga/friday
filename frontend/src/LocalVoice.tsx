@@ -5,19 +5,22 @@ import './voice.css';
 type Language='auto'|'en'|'te';
 type Take={cancelled:boolean;stream?:MediaStream;recorder?:MediaRecorder;timer?:number;controller?:AbortController};
 function release(t:Take) {if(t.timer!==undefined)window.clearTimeout(t.timer);t.stream?.getTracks().forEach(x=>x.stop());}
-function LocalVoice({onDraft,disabled}:{onDraft:(text:string)=>void;disabled:boolean}) {
+function LocalVoice({onDraft,disabled,onRecordingStateChange}:{onDraft:(text:string)=>void;disabled:boolean;onRecordingStateChange?:(active:boolean)=>void}) {
   const [phase,setPhase]=useState<'idle'|'opening'|'recording'|'transcribing'>('idle');
   const [language,setLanguage]=useState<Language>('auto');
   const [text,setText]=useState('');const [error,setError]=useState('');
   const active=useRef<Take|null>(null);
+  const recordingCallback = useRef(onRecordingStateChange);
+  recordingCallback.current = onRecordingStateChange;
+  useEffect(()=>{recordingCallback.current?.(phase!=='idle');},[phase]);
   function abandon(){const t=active.current;if(!t)return;t.cancelled=true;t.controller?.abort();if(t.recorder?.state==='recording')t.recorder.stop();release(t);active.current=null;}
   function cancel(){abandon();setPhase('idle');}
-  useEffect(()=>()=>abandon(),[]);
+  useEffect(()=>()=>{abandon();recordingCallback.current?.(false);},[]);
   useEffect(()=>{if(disabled)cancel();},[disabled]);
   const start=async()=>{
     if(disabled||active.current)return;
     if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){setError('Local recording unavailable in this browser.');return;}
-    setError('');setText('');setPhase('opening');
+    setError('');setText('');recordingCallback.current?.(true);setPhase('opening');
     const t:Take={cancelled:false};active.current=t;
     try{
       t.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
@@ -49,9 +52,9 @@ function LocalVoice({onDraft,disabled}:{onDraft:(text:string)=>void;disabled:boo
     {text&&<><label>Review transcript<textarea value={text} maxLength={8000} onChange={e=>setText(e.target.value)}/></label><button type="button" className="voice-button" disabled={disabled||!text.trim()} onClick={()=>{onDraft(text);setText('');}}>Use transcript</button></>}
     <p className="voice-privacy">Audio is processed on your local Windows PC. Review the text before adding it to your draft. A cloud model receives text only if you subsequently send it using that mode.</p></section>;
 }
-export function VoiceInputChoice({children,onDraft,disabled=false,conversationId,owner=true}:{children:ReactNode;onDraft:(text:string)=>void;disabled?:boolean;conversationId?:string|null;owner?:boolean}){
+export function VoiceInputChoice({children,onDraft,disabled=false,conversationId,owner=true,onRecordingStateChange}:{children:ReactNode;onDraft:(text:string)=>void;disabled?:boolean;conversationId?:string|null;owner?:boolean;onRecordingStateChange?:(active:boolean)=>void}){
   const [available,setAvailable]=useState(false);const [local,setLocal]=useState(false);
   useEffect(()=>{let current=true;if(owner)fetch('/api/voice/local/status',{credentials:'include'}).then(r=>r.ok?r.json():null).then(d=>{if(current&&d?.configured){setAvailable(true);setLocal(true);}}).catch(()=>{});return()=>{current=false;};},[owner]);
   return <>{available&&owner&&<label className="voice-autoread"><input type="checkbox" checked={local} disabled={disabled} onChange={e=>setLocal(e.target.checked)}/> Offline dictation (Whisper)</label>}
-    {available&&local&&owner?<LocalVoice key={conversationId??'new'} onDraft={onDraft} disabled={disabled}/>:children}</>;
+    {available&&local&&owner?<LocalVoice key={conversationId??'new'} onDraft={onDraft} disabled={disabled} onRecordingStateChange={onRecordingStateChange}/>:children}</>;
 }
