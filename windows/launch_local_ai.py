@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from owned_process_job import OwnedProcessJob
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "windows" / "local-ai-runtime.json"
@@ -31,12 +33,12 @@ def trusted_file(path, expected_name, expected_sha256):
     return p
 
 
-def free_ollama_port():
+def port_available(port_number):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as port:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             port.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
-            port.bind(("127.0.0.1", 11434))
+            port.bind(("127.0.0.1", port_number))
             return True
         except OSError:
             return False
@@ -55,11 +57,14 @@ def stop(proc):
 def launch():
     if os.name != "nt":
         raise RuntimeError("This launcher is for the private Windows preview.")
+    if not port_available(8000):
+        raise RuntimeError("FRIDAY port 8000 is occupied. No Ollama process was started.")
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     env = os.environ.copy()
     env.update({
         "FRIDAY_PROVIDER": "openultron", "FRIDAY_MODEL": MODEL,
         "FRIDAY_OLLAMA_URL": URL,
+        "FRIDAY_FREEFALL_EXECUTION_POINTER_ENABLED": "true",
         "FRIDAY_FREEFALL_TEACH_ENABLED": "true",
         "FRIDAY_OPENULTRON_VOICE_ENABLED": "true",
         "FRIDAY_OPENULTRON_PILOT_ENABLED": "true",
@@ -73,6 +78,7 @@ def launch():
         print("Verified local Whisper dictation files.", flush=True)
     proc = None
     log = None
+    job = None
     try:
         ollama = config.get("ollama")
         if ollama:
@@ -80,7 +86,7 @@ def launch():
             models = Path(ollama["models"]).resolve(strict=True)
             if not models.is_dir():
                 raise RuntimeError("Local Ollama model directory missing.")
-            if not free_ollama_port():
+            if not port_available(11434):
                 raise RuntimeError("Port 11434 is already in use. Close the other local Ollama instance before this launcher starts.")
             local_env = {k:v for k,v in os.environ.items() if k.upper() in ENV_ALLOW}
             profile = Path(ollama["profile"]).resolve(strict=True)
@@ -101,10 +107,12 @@ def launch():
                 "ROCR_VISIBLE_DEVICES": "-1", "OLLAMA_ORIGINS": "http://localhost:8000",
             })
             # No background service registration. Only this FRIDAY session owns this server.
+            job = OwnedProcessJob()
             log = open(ROOT / "local-ollama-launch.log", "wb")
             proc = subprocess.Popen([str(exe), "serve"], cwd=exe.parent, env=local_env,
                                     stdout=log, stderr=subprocess.STDOUT,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            job.add(proc)
             deadline = time.monotonic()+45
             while time.monotonic()<deadline:
                 if proc.poll() is not None:
@@ -126,6 +134,8 @@ def launch():
                                cwd=ROOT, env=env)
     finally:
         stop(proc)
+        if job:
+            job.close()
         if log:
             log.close()
 

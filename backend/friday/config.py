@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     desktop_enabled: bool = False
     native_desktop_enabled: bool = False
     freefall_engine_enabled: bool = False
+    freefall_execution_pointer_enabled: bool = False
     freefall_teach_enabled: bool = False
     openultron_voice_enabled: bool = False
     openultron_pilot_enabled: bool = False

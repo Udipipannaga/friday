@@ -130,7 +130,7 @@ def cancel(owner: str, token: str) -> dict:
     return {'cancelled': True}
 
 
-def confirm(owner: str, token: str) -> dict:
+def confirm(owner: str, token: str, visual: bool = False) -> dict:
     with _lock:
         item = _pending.get(token)
         if not item or item[0] != owner or item[1] <= time.monotonic():
@@ -139,6 +139,12 @@ def confirm(owner: str, token: str) -> dict:
     if not _run_lock.acquire(blocking=False):
         raise NativeDesktopError('Another desktop action is running. Preview again.')
     try:
+        if visual:
+            from . import execution_pointer
+            try:
+                return execution_pointer.execute_visible(item[2], execute)
+            except execution_pointer.ExecutionPointerError as exc:
+                raise NativeDesktopError(str(exc)) from exc
         return execute(item[2])
     finally:
         _run_lock.release()

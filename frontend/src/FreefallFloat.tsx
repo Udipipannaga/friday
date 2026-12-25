@@ -4,10 +4,10 @@ import {createPortal} from 'react-dom';
 import {VoiceInputChoice} from './LocalVoice';
 import './freefall-float.css';
 
-type NativeStatus={enabled:boolean;mode:string;live_tested:boolean;commands:string[]};
+type NativeStatus={enabled:boolean;mode:string;live_tested:boolean;commands:string[];execution_pointer?:boolean};
 type Step={app:string;text:string;action:string;filename:string;url:string};
 type Preview=Step&{token:string;expires_in:number};
-type Result={app:string;action:string;launch_requested:boolean;characters_saved?:number;scratch_path?:string;editor?:string;code_source?:string;code_executed?:boolean;elapsed_ms:number;url?:string;verified_app_output:boolean};
+type Result={app:string;action:string;launch_requested:boolean;characters_saved?:number;scratch_path?:string;editor?:string;code_source?:string;code_executed?:boolean;elapsed_ms:number;url?:string;verified_app_output:boolean;execution_pointer_shown?:boolean;execution_pointer_finished?:boolean;target_window_verified?:boolean;pointer_injected_input?:boolean};
 type EngineReadiness={enabled:boolean;runtime_installed:boolean;source_available:boolean;bridge_available:boolean;mode:string;live_control:boolean};
 type EngineResult={connected:boolean;engine:string;tools:string[];completed?:boolean;planned_lines?:string[];input_executed:boolean;screen_capture:boolean;provider:string};
 type Visibility='hidden'|'pill'|'open';
@@ -196,15 +196,15 @@ export function FreefallFloat(){
   }
 
   const panel=visibility==='hidden'?null:visibility==='pill'?
-    <button type="button" className="ff-pill" onClick={open} aria-label="Expand FRIDAY Freefall command bar">
-      <span className="ff-orb"><Spark/></span><span><strong>FRIDAY</strong><small>Freefall command bar</small></span>
+    <button type="button" className="ff-pill" onClick={open} aria-label="Expand FRIDAY Control computer command bar">
+      <span className="ff-orb"><Spark/></span><span><strong>FRIDAY</strong><small>Control computer</small></span>
       <span className={'ff-dot '+(native?.enabled?'ready':'')}/><span aria-hidden="true">⌃</span>
     </button>:
     <section className="ff-float" aria-label="FRIDAY Freefall command bar"
       onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.stopPropagation();void dismiss('pill');}}}>
       <div className="ff-head">
         <span className="ff-orb"><Spark/></span>
-        <div className="ff-title"><strong>FRIDAY <span className="ff-title-light">/ FREEFALL</span></strong><small>Desktop command bar · local preview</small></div>
+        <div className="ff-title"><strong>FRIDAY <span className="ff-title-light">/ FREEFALL</span></strong><small>Control computer · local preview</small></div>
         {!popupTarget&&<button type="button" className="ff-icon-button" aria-label="Pop out command bar" title="Open separate window (not always on top)" disabled={disabled} onClick={popOut}>↗</button>}
         <button type="button" className="ff-icon-button" aria-label="Minimize command bar" title="Minimize" disabled={!!busy} onClick={()=>void dismiss('pill')}>−</button>
         <button type="button" className="ff-icon-button" aria-label="Close command bar" title="Close" disabled={!!busy} onClick={()=>void dismiss('hidden')}>×</button>
@@ -245,6 +245,7 @@ export function FreefallFloat(){
           {preview&&<div className="ff-detail ff-review" aria-label="Review explicit desktop action">
             <p className="ff-kicker">APPROVAL REQUIRED <span>{remaining>0?remaining+'s':'Expired'}</span></p>
             <strong>{describe(preview)}</strong>
+            {native?.execution_pointer&&<p className="ff-caption">A separate FRIDAY execution pointer will appear while this approved command runs. It does not move your mouse.</p>}
             {preview.text&&<pre>{preview.text}</pre>}
             {preview.action==='scratch_note'&&<p className="ff-caption">New private scratch file only; existing documents are untouched.</p>}
             {preview.action==='code_file'&&<p className="ff-caption">Syntax checked, saved as a new file; code will not execute.</p>}
@@ -253,6 +254,7 @@ export function FreefallFloat(){
           {result&&<div role="status" className="ff-detail"><p className="ff-kicker">DISPATCH RESULT</p>
             <strong>{result.launch_requested?'Launch requested':'No app launch confirmed'}</strong>
             <p className="ff-caption">Local dispatch {result.elapsed_ms} ms. Check the visible Windows result.</p>
+            {result.execution_pointer_shown&&<p className="ff-caption">{result.target_window_verified?'Execution pointer reached a verified app window.': 'Execution pointer indicated the launch; no verified app geometry.'} No mouse input injected.</p>}
             {result.url&&<p>{result.url}</p>}
             {result.scratch_path&&<p>New file: <code>{result.scratch_path}</code> ({result.characters_saved} characters). {result.code_executed===false?'Code not executed.':''}</p>}
           </div>}

@@ -346,6 +346,7 @@ def native_desktop_status(request: Request, user: User):
     peer = request.client.host if request.client else None
     return {'enabled': native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
             'mode': 'explicit_preview', 'live_tested': False,
+            'execution_pointer': settings.freefall_execution_pointer_enabled and native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
             'commands': native_desktop.COMMANDS}
 
 
@@ -380,7 +381,7 @@ def native_desktop_cancel(body: NativeDesktopConfirmation, request: Request, use
 def native_desktop_confirm(body: NativeDesktopConfirmation, request: Request, user: User):
     native_desktop_allowed(request, user)
     try:
-        return native_desktop.confirm(user.email, body.token)
+        return native_desktop.confirm(user.email, body.token, visual=settings.freefall_execution_pointer_enabled)
     except native_desktop.NativeDesktopError as exc:
         raise HTTPException(409, str(exc)) from exc
 
