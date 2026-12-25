@@ -34,9 +34,9 @@ class Capabilities:
 
 def provider_capabilities(name: str) -> Capabilities:
     """Adapter capabilities, not untested claims about a selected model."""
-    if name not in ('openai', 'ollama', 'openclaw'):
+    if name not in ('openai', 'ollama', 'openclaw', 'openultron'):
         raise ProviderError('The selected provider has no installed adapter.')
-    return Capabilities(streaming=False) if name == 'openclaw' else Capabilities()
+    return Capabilities(streaming=False) if name in ('openclaw', 'openultron') else Capabilities()
 
 
 def configuration_missing() -> list[str]:
@@ -50,7 +50,11 @@ def configuration_missing() -> list[str]:
             missing.append('FRIDAY_OPENCLAW_TOKEN')
         if not settings.model or '/' not in settings.model:
             missing.append('FRIDAY_MODEL (provider/model)')
-    if settings.provider not in ('openai', 'ollama', 'openclaw'):
+    if settings.provider == 'openultron':
+        from . import openultron_engine
+        if not openultron_engine.available(settings.origin, settings.model):
+            missing.append('OpenUltron Windows component and qwen2.5:1.5b')
+    if settings.provider not in ('openai', 'ollama', 'openclaw', 'openultron'):
         missing.append('FRIDAY_PROVIDER adapter')
     return missing
 
@@ -233,7 +237,25 @@ class OpenClawProvider:
             raise ProviderError('Private agent runtime failed or returned invalid data.') from exc
 
 
+class OpenUltronProvider:
+    """Explicitly selected local-only OpenUltron text component."""
+    capabilities = Capabilities(streaming=False)
+    def complete(self, messages, on_text):
+        from . import openultron_engine
+        if not openultron_engine.available(settings.origin, settings.model):
+            raise ProviderError('OpenUltron requires the private Windows preview and qwen2.5:1.5b.')
+        try:
+            data = openultron_engine.complete(messages)
+        except RuntimeError as exc:
+            raise ProviderError(str(exc)) from exc
+        usage = data.get('usage') or {}
+        on_text(data['text'])
+        return Result(data['text'], usage.get('prompt_tokens'), usage.get('completion_tokens'))
+
+
 def get_provider() -> ModelProvider:
+    if settings.provider == 'openultron':
+        return OpenUltronProvider()
     provider_capabilities(settings.provider)
     if settings.provider == 'openai':
         return OpenAIProvider()
