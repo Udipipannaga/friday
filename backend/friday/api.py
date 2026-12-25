@@ -435,6 +435,26 @@ def openultron_local(request: Request, user: User, enabled: bool):
     return peer
 
 
+
+class QuickToolInput(BaseModel):
+    command: str = Field(min_length=1, max_length=180)
+
+@app.get('/api/openultron/quick-tools/status')
+def quick_tools_status(request: Request, user: User):
+    from . import quick_tools
+    openultron_local(request, user, settings.openultron_quick_tools_enabled)
+    return quick_tools.readiness()
+
+@app.post('/api/openultron/quick-tools/run')
+def quick_tools_run(body: QuickToolInput, request: Request, user: User):
+    from . import quick_tools
+    openultron_local(request, user, settings.openultron_quick_tools_enabled)
+    try:
+        return quick_tools.run(body.command)
+    except quick_tools.QuickToolError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get('/api/openultron/voice/status')
 def openultron_voice_status(request: Request, user: User):
     owner_only(user)

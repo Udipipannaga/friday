@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     freefall_engine_enabled: bool = False
     freefall_execution_pointer_enabled: bool = False
     freefall_teach_enabled: bool = False
+    openultron_quick_tools_enabled: bool = False
     openultron_voice_enabled: bool = False
     openultron_pilot_enabled: bool = False
     local_voice_enabled: bool = False
