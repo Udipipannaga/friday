@@ -14,7 +14,8 @@ from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
-from . import native_desktop, media
+from . import native_desktop, media, local_voice
+from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .execution import TERMINAL, event
 
@@ -41,7 +42,7 @@ async def browser_security(request: Request, call_next):
             length = int(request.headers.get('content-length', '0'))
         except ValueError:
             return JSONResponse({'detail': 'Invalid request size.'}, status_code=400)
-        if length > 20000:
+        if length > (local_voice.MAX_AUDIO_BYTES if request.url.path == '/api/voice/local/transcribe' else 20000):
             return JSONResponse({'detail': 'Request too large.'}, status_code=413)
     response = await call_next(request)
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -360,6 +361,33 @@ def native_desktop_confirm(body: NativeDesktopConfirmation, request: Request, us
         return native_desktop.confirm(user.email, body.token)
     except native_desktop.NativeDesktopError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/voice/local/status')
+def local_voice_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'configured': local_voice.configured(settings, peer), 'max_seconds': local_voice.MAX_SECONDS,
+            'languages': ['auto', 'en', 'te'], 'engine': 'whisper.cpp', 'live_tested': False}
+
+
+@app.post('/api/voice/local/transcribe')
+async def local_voice_transcribe(request: Request, user: User, language: Literal['auto', 'en', 'te'] = 'auto'):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not local_voice.configured(settings, peer):
+        raise HTTPException(409, 'Local dictation is disabled or Whisper is not configured on this Windows PC.')
+    if request.headers.get('content-type') != 'audio/wav':
+        raise HTTPException(415, 'Send a PCM WAV recording.')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>local_voice.MAX_AUDIO_BYTES:
+            raise HTTPException(413, 'Recording exceeds 15 seconds.')
+        raw.extend(chunk)
+    try:
+        return await run_in_threadpool(local_voice.transcribe, settings, bytes(raw), language)
+    except local_voice.VoiceError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get('/api/media/status')

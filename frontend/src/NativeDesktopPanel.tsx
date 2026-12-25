@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {VoiceControls} from './Voice';
+import {VoiceInputChoice} from './LocalVoice';
 
 type Status = {enabled: boolean; mode: string; live_tested: boolean; commands: string[]};
 type Preview = {token: string; app: string; text: string; expires_in: number; requires_focus: boolean};
@@ -44,7 +45,7 @@ export function NativeDesktopPanel() {
     {error && <p role="alert" className="notice error">{error}</p>}
     {!status?.enabled ? <><p>Disabled. Set <code>FRIDAY_NATIVE_DESKTOP_ENABLED=true</code> in the local Windows backend environment and restart FRIDAY. It never works on the hosted Linux instance.</p><button onClick={() => void refresh()}>Refresh</button></> : <>
       <label>Command<input value={command} maxLength={300} disabled={busy} onChange={e => {setCommand(e.target.value);setPreview(null);}} placeholder="Open Notepad and type hello"/></label>
-      <VoiceControls disabled={busy} onTranscript={text => {setCommand(text.slice(0,300));setPreview(null);}} conversationId="native-desktop"/>
+      <VoiceInputChoice disabled={busy} conversationId="native-desktop" onDraft={text => {setCommand(text.slice(0,300));setPreview(null);}}><VoiceControls disabled={busy} onTranscript={text => {setCommand(text.slice(0,300));setPreview(null);}} conversationId="native-desktop"/></VoiceInputChoice>
       <p className="small muted">Dictation depends on your browser and can use its speech service. Review the transcript before running. English command grammar only; the text payload may be Unicode. Do not dictate passwords, PINs or private information.</p>
       <p><button disabled={busy || !command.trim()} onClick={() => void review()}>Preview command</button></p>
       {preview && <div>

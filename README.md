@@ -15,6 +15,7 @@ The hosted private instance is at [https://frieday.tech](https://frieday.tech). 
 ## Optional December integration previews
 
 - [Native desktop commands](docs/native-desktop.md), adapted from Freefall: owner-confirmed Notepad/Calculator commands, local Windows only and off by default.
+- [Private local dictation](docs/local-voice.md), adapted from OpenWhispr: English/Telugu/auto Whisper input and transcript review, off by default.
 - [Media studio](docs/media-studio.md), adapted from Open Generative AI: optional owner-approved image and video requests. Provider access and costs are separate; off by default.
 
 ## Start on Windows

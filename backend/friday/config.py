@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     openclaw_token: str = ''
     desktop_enabled: bool = False
     native_desktop_enabled: bool = False
+    local_voice_enabled: bool = False
+    whisper_cli: str = ''
+    whisper_model: str = ''
     media_enabled: bool = False
     media_image_key: str = ''
     media_video_key: str = ''
