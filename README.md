@@ -12,6 +12,25 @@ The hosted private instance is at [https://frieday.tech](https://frieday.tech). 
 
 **Windows desktop direction:** a [read-only openSkydive MCP bridge](docs/openskydive-integration.md) is available in source for a local Windows FRIDAY instance. It is off by default and has only been tested against a protocol fixture. The hosted VPS has no access to the owner's laptop; voice-driven desktop actions and device pairing remain planned.
 
+## Android private app preview
+
+A separately installable Android companion is available in source under [android/](android/README.md). It uses the existing hosted HTTPS interface; it does not run models locally or include unpublished server changes. APK compilation, signing and navigation-policy checks passed; handset and live sign-in testing are still pending.
+
+## Freefall desktop engine
+
+[Complete pinned upstream Freefall source](third_party/freefall) (MIT, v0.3.1) is linked as a Git submodule, not automatically installed or activated. [FRIDAY desktop feature notes](docs/freefall-engine.md) describe fixed Google/YouTube/VS Code launches, scratch Python templates and safe guide previews, plus full-engine integration boundaries.
+
+## Optional December integration previews
+
+- [Native desktop commands](docs/native-desktop.md), adapted from Freefall: owner-confirmed Notepad/Calculator commands, local Windows only and off by default.
+- [Optional Ollama backup](docs/local-chat-fallback.md): opt-in local text-chat fallback before any cloud request is sent; off by default.
+- [Private local dictation](docs/local-voice.md), adapted from OpenWhispr: English/Telugu/auto Whisper input and transcript review, off by default.
+- [Media studio](docs/media-studio.md), adapted from Open Generative AI: optional owner-approved image and video requests. Provider access and costs are separate; off by default.
+
+## Windows portable desktop preview
+
+See [Windows preview instructions](windows/README.md). The private x64 ZIP bundles a Windows Python runtime and pinned dependencies, uses the compiled UI in an app window, and creates a new local owner only on first launch. Its default local-only Ollama configuration needs the model installed separately. Linux launcher/auth smoke test passed; Windows execution is still pending.
+
 ## Start on Windows
 
 Prerequisites: Python 3.14, Node.js 24, npm. Run from this folder:

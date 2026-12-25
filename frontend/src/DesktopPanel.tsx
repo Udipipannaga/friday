@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {NativeDesktopPanel} from './NativeDesktopPanel';
 
 type Connector = {supported: boolean; installed: boolean; enabled: boolean; mode: string; source: string; live_tested: boolean; task: unknown; error?: string};
 
@@ -32,6 +33,7 @@ export function DesktopPanel() {
   };
   return <section className="content-page settings-page">
     <p className="eyebrow">WINDOWS DESKTOP / LOCAL BRIDGE</p><h1>Desktop</h1>
+    <NativeDesktopPanel/>
     <article className="settings-card">
       <h2>openSkydive connector</h2>
       <p>{state?.enabled ? 'Ready for a read-only desktop inspection.' : 'Not connected to this FRIDAY process.'}</p>

@@ -18,3 +18,9 @@ playwright-report/
 *.dump
 .cache/
 private-evaluation/
+
+/backend/desktop-scratch/
+
+/windows/local-ai-runtime.json
+
+/backend/freefall-teach-private/

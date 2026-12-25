@@ -14,6 +14,8 @@ from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
+from . import native_desktop, media, local_voice, freefall_engine, openultron_voice, openultron_pilot
+from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .execution import TERMINAL, event
 
@@ -40,13 +42,13 @@ async def browser_security(request: Request, call_next):
             length = int(request.headers.get('content-length', '0'))
         except ValueError:
             return JSONResponse({'detail': 'Invalid request size.'}, status_code=400)
-        if length > 20000:
+        if length > (local_voice.MAX_AUDIO_BYTES if request.url.path == '/api/voice/local/transcribe' else 20000):
             return JSONResponse({'detail': 'Request too large.'}, status_code=413)
     response = await call_next(request)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Frame-Options'] = 'DENY'
-    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -276,7 +278,7 @@ def status(user: User):
         adapter_capabilities = asdict(providers.provider_capabilities(settings.provider))
     except providers.ProviderError:
         adapter_capabilities = None
-    return {'chat_configured': configured, 'research_configured': configured and bool(settings.search_key),
+    return {'chat_configured': not providers.chat_configuration_missing(), 'local_chat_fallback_enabled': providers.fallback_enabled(), 'research_configured': configured and bool(settings.search_key),
         'source_research_configured': configured,
         'adapter_capabilities': adapter_capabilities, 'model_evaluation': 'not evaluated',
         'provider': settings.provider, 'model': settings.model or 'Not configured',
@@ -287,7 +289,7 @@ def status(user: User):
             'openclaw_gateway': 'one isolated text reply tested; production integration and approval-controlled tools not configured',
             'operating_desks': 'implemented; owner-only, record-backed templates; no send or payment',
             'memory': 'explicit user-controlled memories implemented for later chats; automatic extraction planned',
-            'computer_use': 'Windows-local openSkydive read-only MCP bridge in source; unconfigured until installed and enabled; action control planned',
+            'computer_use': 'Windows-local read-only bridge and optional bounded native instant commands; real Windows verification pending',
             'coding_sandbox': 'planned',
             'business_integrations': 'planned', 'mobile_apps': 'planned', 'device_pairing': 'planned'}}
 
@@ -317,6 +319,248 @@ def desktop_observe(body: DesktopObserveInput, user: User):
                 'mode': 'read_only', 'stored': False}
     except desktop.DesktopUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+class NativeDesktopCommand(BaseModel):
+    command: str = Field(min_length=1, max_length=300)
+
+
+class NativeDesktopConfirmation(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+class NativeDesktopGuide(BaseModel):
+    commands: list[str] = Field(min_length=1, max_length=5)
+
+
+def native_desktop_allowed(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Native desktop control is disabled or not a local Windows session.')
+
+
+@app.get('/api/desktop/native/status')
+def native_desktop_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'enabled': native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
+            'mode': 'explicit_preview', 'live_tested': False,
+            'execution_pointer': settings.freefall_execution_pointer_enabled and native_desktop.is_local(settings.native_desktop_enabled, settings.origin, peer),
+            'commands': native_desktop.COMMANDS}
+
+
+@app.post('/api/desktop/native/preview')
+def native_desktop_preview(body: NativeDesktopCommand, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.preview(user.email, body.command)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/guide')
+def native_desktop_guide(body: NativeDesktopGuide, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return {'steps': native_desktop.guide(body.commands), 'mode': 'guide', 'executed': False}
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/cancel')
+def native_desktop_cancel(body: NativeDesktopConfirmation, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.cancel(user.email, body.token)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/desktop/native/confirm')
+def native_desktop_confirm(body: NativeDesktopConfirmation, request: Request, user: User):
+    native_desktop_allowed(request, user)
+    try:
+        return native_desktop.confirm(user.email, body.token, visual=settings.freefall_execution_pointer_enabled)
+    except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/desktop/freefall/status')
+def freefall_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    enabled = native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer)
+    return freefall_engine.readiness(enabled)
+
+
+@app.post('/api/desktop/freefall/check')
+def freefall_check(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Freefall engine is disabled or not a local Windows session.')
+    try:
+        return freefall_engine.run('check')
+    except freefall_engine.FreefallUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/desktop/freefall/demo')
+def freefall_demo(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Freefall engine is disabled or not a local Windows session.')
+    try:
+        return freefall_engine.run('demo')
+    except freefall_engine.FreefallUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+
+class OpenUltronSpeechInput(BaseModel):
+    text: str = Field(min_length=1, max_length=280)
+
+
+class OpenUltronPilotInput(BaseModel):
+    commands: str = Field(min_length=1, max_length=1500)
+
+
+def openultron_local(request: Request, user: User, enabled: bool):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(enabled, settings.origin, peer):
+        raise HTTPException(409, 'OpenUltron preview is disabled or not a local Windows session.')
+    return peer
+
+
+
+class QuickToolInput(BaseModel):
+    command: str = Field(min_length=1, max_length=180)
+
+@app.get('/api/openultron/quick-tools/status')
+def quick_tools_status(request: Request, user: User):
+    from . import quick_tools
+    openultron_local(request, user, settings.openultron_quick_tools_enabled)
+    return quick_tools.readiness()
+
+@app.post('/api/openultron/quick-tools/run')
+def quick_tools_run(body: QuickToolInput, request: Request, user: User):
+    from . import quick_tools
+    openultron_local(request, user, settings.openultron_quick_tools_enabled)
+    try:
+        return quick_tools.run(body.command)
+    except quick_tools.QuickToolError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get('/api/openultron/voice/status')
+def openultron_voice_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    enabled = native_desktop.is_local(settings.openultron_voice_enabled, settings.origin, peer)
+    return openultron_voice.readiness(enabled, settings.origin, peer)
+
+
+@app.post('/api/openultron/voice/speak')
+def openultron_voice_speak(body: OpenUltronSpeechInput, request: Request, user: User):
+    peer = openultron_local(request, user, settings.openultron_voice_enabled)
+    try:
+        data = openultron_voice.synthesize(True, settings.origin, peer, body.text)
+        return Response(data, media_type='audio/wav')
+    except openultron_voice.OpenUltronVoiceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/openultron/pilot/status')
+def openultron_pilot_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'enabled': native_desktop.is_local(settings.openultron_pilot_enabled, settings.origin, peer),
+            **openultron_pilot.status()}
+
+
+@app.post('/api/openultron/pilot/preview')
+def openultron_pilot_preview(body: OpenUltronPilotInput, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.preview(user.email, body.commands)
+    except openultron_pilot.PilotError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/openultron/pilot/confirm')
+def openultron_pilot_confirm(body: NativeDesktopConfirmation, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.confirm(user.email, body.token)
+    except openultron_pilot.PilotError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/openultron/pilot/cancel')
+def openultron_pilot_cancel(body: NativeDesktopConfirmation, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.cancel(user.email, body.token)
+    except openultron_pilot.PilotError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/voice/local/status')
+def local_voice_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'configured': local_voice.configured(settings, peer), 'max_seconds': local_voice.MAX_SECONDS,
+            'languages': ['auto', 'en', 'te'], 'engine': 'whisper.cpp', 'live_tested': False}
+
+
+@app.post('/api/voice/local/transcribe')
+async def local_voice_transcribe(request: Request, user: User, language: Literal['auto', 'en', 'te'] = 'auto'):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not local_voice.configured(settings, peer):
+        raise HTTPException(409, 'Local dictation is disabled or Whisper is not configured on this Windows PC.')
+    if request.headers.get('content-type') != 'audio/wav':
+        raise HTTPException(415, 'Send a PCM WAV recording.')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>local_voice.MAX_AUDIO_BYTES:
+            raise HTTPException(413, 'Recording exceeds 15 seconds.')
+        raw.extend(chunk)
+    try:
+        return await run_in_threadpool(local_voice.transcribe, settings, bytes(raw), language)
+    except local_voice.VoiceError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get('/api/media/status')
+def media_status(user: User):
+    owner_only(user)
+    return media.configuration(settings)
+
+
+@app.post('/api/media/generate')
+def media_generate(body: media.MediaInput, user: User, s: DB):
+    owner_only(user)
+    if not media.configuration(settings)[body.kind]['configured']:
+        raise HTTPException(503, 'Enable the studio and configure the selected provider on the server.')
+    if body.kind == 'video' and body.aspect == 'square':
+        raise HTTPException(422, 'Choose landscape or portrait for video.')
+    # Charge the existing daily submission quota before the one provider call.
+    # Never retry automatically, even if a billed operation times out.
+    day = int(time.time() // 86400)
+    s.execute(update(db.User).where(db.User.id == user.id, db.User.quota_day != day).values(quota_day=day, quota_used=0))
+    reserved = s.execute(update(db.User).where(db.User.id == user.id, db.User.quota_used < settings.daily_jobs).values(quota_used=db.User.quota_used + 1))
+    if reserved.rowcount != 1:
+        s.rollback()
+        raise HTTPException(429, 'Daily job limit reached.')
+    s.commit()
+    try:
+        return media.generate(settings, body)
+    except media.MediaError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.post('/api/physics/check')
@@ -426,7 +670,7 @@ def submit_job(s, user, body, kind, conversation_id=None):
         return job_view(existing)
     if not body.text.strip():
         raise HTTPException(422, 'Enter a request.')
-    missing_provider_settings = providers.configuration_missing()
+    missing_provider_settings = providers.chat_configuration_missing() if kind == 'chat' else providers.configuration_missing()
     if missing_provider_settings:
         raise HTTPException(503, 'Configure ' + ', '.join(missing_provider_settings)
                             + ' on the server. No AI response has been simulated.')
@@ -491,7 +735,8 @@ def research(body: ResearchSubmit, user: User, s: DB):
 def job_view(j):
     return {'id': j.id, 'kind': j.kind, 'goal': j.goal, 'status': j.status, 'stage': j.stage,
         'partial': j.partial, 'error': j.error, 'attempts': j.attempts, 'created': j.created,
-        'source_urls': j.checkpoint.get('source_urls', []) if j.kind == 'research' else []}
+        'source_urls': j.checkpoint.get('source_urls', []) if j.kind == 'research' else [],
+        'local_fallback': bool(j.checkpoint.get('local_fallback'))}
 
 
 @app.get('/api/projects')
@@ -508,7 +753,7 @@ def job_detail(id: str, user: User, s: DB):
         'events': [{'id': e.id, 'text': e.text, 'created': e.created} for e in s.scalars(select(db.Event).where(db.Event.job_id == id).order_by(db.Event.id))],
         'sources': [{'position': x.position, 'title': x.title, 'url': x.url, 'error': x.error, 'retrieved': x.retrieved} for x in s.scalars(select(db.Source).where(db.Source.job_id == id).order_by(db.Source.position))],
         'artifact': artifact.content if artifact else None,
-        'usage': {'input_tokens': usage.input_tokens, 'output_tokens': usage.output_tokens, 'status': usage.status, 'model': usage.model} if usage else None}
+        'usage': {'input_tokens': usage.input_tokens, 'output_tokens': usage.output_tokens, 'status': usage.status, 'model': usage.model, 'provider': usage.provider} if usage else None}
 
 
 @app.post('/api/jobs/{id}/cancel')
@@ -876,6 +1121,64 @@ def export_study_reviews(user: User, s: DB):
     return PlainTextResponse(content, media_type='application/x-ndjson',
         headers={'Content-Disposition': 'attachment; filename="friday-study-human-reviews.jsonl"'})
 
+
+
+from . import freefall_teach
+
+class TeachStart(BaseModel):
+    seconds: int = Field(default=60, ge=10, le=120, strict=True)
+
+class TeachSession(BaseModel):
+    session_id: str = Field(min_length=1, max_length=128)
+
+class TeachExample(TeachSession):
+    command: str = Field(min_length=1, max_length=300)
+
+def teach_guard(request, user):
+    owner_only(user)
+    if not native_desktop.is_local(settings.freefall_teach_enabled, settings.origin,
+                                   request.client.host if request.client else None):
+        raise HTTPException(403, 'Teach mode requires an enabled local Windows session.')
+
+def teach_call(request, user, fn, *args):
+    teach_guard(request, user)
+    try:
+        return fn(user.email, *args)
+    except freefall_teach.TeachError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.get('/api/desktop/teach/status')
+def teach_status(request: Request, user: User):
+    teach_guard(request, user)
+    return {'enabled': True, **freefall_teach.status()}
+
+@app.post('/api/desktop/teach/start')
+def teach_start(body: TeachStart, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.start, body.seconds)
+
+@app.get('/api/desktop/teach/state/{session_id}')
+def teach_state(session_id: str, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.state, session_id)
+
+@app.post('/api/desktop/teach/stop')
+def teach_stop(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.stop, body.session_id)
+
+@app.post('/api/desktop/teach/cancel')
+def teach_cancel(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.cancel, body.session_id)
+
+@app.post('/api/desktop/teach/example')
+def teach_example(body: TeachExample, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.add_example, body.session_id, body.command)
+
+@app.post('/api/desktop/teach/save')
+def teach_save(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.save, body.session_id)
+
+@app.get('/api/desktop/teach/saved')
+def teach_saved(request: Request, user: User):
+    return teach_call(request, user, freefall_teach.list_saved)
 
 frontend = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if frontend.exists():
