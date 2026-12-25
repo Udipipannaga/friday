@@ -23,6 +23,10 @@ A separately installable Android companion is available in source under [android
 - [Private local dictation](docs/local-voice.md), adapted from OpenWhispr: English/Telugu/auto Whisper input and transcript review, off by default.
 - [Media studio](docs/media-studio.md), adapted from Open Generative AI: optional owner-approved image and video requests. Provider access and costs are separate; off by default.
 
+## Windows portable desktop preview
+
+See [Windows preview instructions](windows/README.md). The private x64 ZIP bundles a Windows Python runtime and pinned dependencies, uses the compiled UI in an app window, and creates a new local owner only on first launch. Its default local-only Ollama configuration needs the model installed separately. Linux launcher/auth smoke test passed; Windows execution is still pending.
+
 ## Start on Windows
 
 Prerequisites: Python 3.14, Node.js 24, npm. Run from this folder:
