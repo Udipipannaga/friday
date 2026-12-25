@@ -7,3 +7,6 @@
 [submodule "third_party/openwhispr"]
     path = third_party/openwhispr
     url = https://github.com/OpenWhispr/openwhispr.git
+[submodule "third_party/openultron"]
+    path = third_party/openultron
+    url = https://github.com/codeWithNitish01/OpenUltron.git
