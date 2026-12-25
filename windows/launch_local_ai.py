@@ -60,6 +60,7 @@ def launch():
     env.update({
         "FRIDAY_PROVIDER": "openultron", "FRIDAY_MODEL": MODEL,
         "FRIDAY_OLLAMA_URL": URL,
+        "FRIDAY_FREEFALL_TEACH_ENABLED": "true",
         "FRIDAY_OPENULTRON_VOICE_ENABLED": "true",
         "FRIDAY_OPENULTRON_PILOT_ENABLED": "true",
     })

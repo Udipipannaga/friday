@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {FreefallTeachPanel} from './FreefallTeachPanel';
 import {createPortal} from 'react-dom';
 import {VoiceInputChoice} from './LocalVoice';
 import './freefall-float.css';
@@ -35,7 +36,7 @@ function Spark(){
 }
 export function FreefallFloat(){
   const [visibility,setVisibility]=useState<Visibility>('pill');
-  const [tab,setTab]=useState<'command'|'simulation'>('command');
+  const [tab,setTab]=useState<'command'|'simulation'|'teach'>('command');
   const [native,setNative]=useState<NativeStatus|null>(null);
   const [engine,setEngine]=useState<EngineReadiness|null>(null);
   const [command,setCommand]=useState('');
@@ -211,10 +212,11 @@ export function FreefallFloat(){
       <div className="ff-modes" aria-label="Choose command mode">
         <button type="button" className={tab==='command'?'selected':''} aria-pressed={tab==='command'} disabled={disabled} onClick={()=>{setTab('command');setError('');setNotice('');}}>Approved actions</button>
         <button type="button" className={tab==='simulation'?'selected':''} aria-pressed={tab==='simulation'} disabled={disabled} onClick={()=>{setTab('simulation');setVoice(false);setError('');setNotice('');}}>Freefall simulator</button>
+        <button type="button" aria-pressed={tab==='teach'} className={tab==='teach'?'selected':''} disabled={disabled} onClick={()=>{setVoice(false);setTab('teach');}}>Teach</button>
       </div>
       <div className="ff-body">
         {statusError&&<div className="ff-message" role="status">{statusError}</div>}
-        {tab==='command'?<>
+        {tab==='teach'?<FreefallTeachPanel onDraft={text=>{change(text);setTab('command');setNotice('Guide loaded for review. Nothing has run.');}}/>:tab==='command'?<>
           <div className="ff-status-row"><span><i className={'ff-dot '+(native?.enabled?'ready':'')}/> {native?.enabled?'Windows commands ready':native?'Windows actions disabled':'Checking Windows actions'}</span><button type="button" className="ff-quiet" disabled={disabled} onClick={()=>void act('Refreshing status',refresh)}>Refresh</button></div>
           <div className="ff-composer">
             <label htmlFor="ff-command">What should FRIDAY do?</label>

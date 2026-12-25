@@ -267,6 +267,6 @@ export function ReplyVoicePanel({voice}: {voice: LocalReplySpeechState}) {
         ? 'Speak any completed FRIDAY answer. Automatic speech is off by default.'
         : 'Local speech unavailable. Use the OpenUltron Windows launcher; no cloud voice fallback.')}
     </p>
-    <small>Windows installed default voice · No browser or cloud voice fallback. Code and credential-like text may be skipped.</small>
+    <details className="voice-privacy"><summary>Speech privacy</summary>Windows installed default voice · No browser or cloud voice fallback. Code and credential-like text may be skipped.</details>
   </section>;
 }

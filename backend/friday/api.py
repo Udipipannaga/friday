@@ -1101,6 +1101,64 @@ def export_study_reviews(user: User, s: DB):
         headers={'Content-Disposition': 'attachment; filename="friday-study-human-reviews.jsonl"'})
 
 
+
+from . import freefall_teach
+
+class TeachStart(BaseModel):
+    seconds: int = Field(default=60, ge=10, le=120, strict=True)
+
+class TeachSession(BaseModel):
+    session_id: str = Field(min_length=1, max_length=128)
+
+class TeachExample(TeachSession):
+    command: str = Field(min_length=1, max_length=300)
+
+def teach_guard(request, user):
+    owner_only(user)
+    if not native_desktop.is_local(settings.freefall_teach_enabled, settings.origin,
+                                   request.client.host if request.client else None):
+        raise HTTPException(403, 'Teach mode requires an enabled local Windows session.')
+
+def teach_call(request, user, fn, *args):
+    teach_guard(request, user)
+    try:
+        return fn(user.email, *args)
+    except freefall_teach.TeachError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.get('/api/desktop/teach/status')
+def teach_status(request: Request, user: User):
+    teach_guard(request, user)
+    return {'enabled': True, **freefall_teach.status()}
+
+@app.post('/api/desktop/teach/start')
+def teach_start(body: TeachStart, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.start, body.seconds)
+
+@app.get('/api/desktop/teach/state/{session_id}')
+def teach_state(session_id: str, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.state, session_id)
+
+@app.post('/api/desktop/teach/stop')
+def teach_stop(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.stop, body.session_id)
+
+@app.post('/api/desktop/teach/cancel')
+def teach_cancel(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.cancel, body.session_id)
+
+@app.post('/api/desktop/teach/example')
+def teach_example(body: TeachExample, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.add_example, body.session_id, body.command)
+
+@app.post('/api/desktop/teach/save')
+def teach_save(body: TeachSession, request: Request, user: User):
+    return teach_call(request, user, freefall_teach.save, body.session_id)
+
+@app.get('/api/desktop/teach/saved')
+def teach_saved(request: Request, user: User):
+    return teach_call(request, user, freefall_teach.list_saved)
+
 frontend = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 if frontend.exists():
     app.mount('/assets', StaticFiles(directory=frontend / 'assets'), name='assets')

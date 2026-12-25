@@ -50,7 +50,7 @@ function LocalVoice({onDraft,disabled,onRecordingStateChange}:{onDraft:(text:str
     {phase!=='idle'&&<button type="button" className="voice-button" onClick={cancel}>Cancel</button>}</div>
     <p className="voice-status" role="status">{error||(phase==='opening'?'Opening microphone…':phase==='recording'?'Recording, max 15 seconds.':phase==='transcribing'?'Transcribing on this PC…':'Local dictation ready.')}</p>
     {text&&<><label>Review transcript<textarea value={text} maxLength={8000} onChange={e=>setText(e.target.value)}/></label><button type="button" className="voice-button" disabled={disabled||!text.trim()} onClick={()=>{onDraft(text);setText('');}}>Use transcript</button></>}
-    <p className="voice-privacy">Audio is processed on your local Windows PC. Review the text before adding it to your draft. A cloud model receives text only if you subsequently send it using that mode.</p></section>;
+    <details className="voice-privacy"><summary>Dictation privacy</summary>Audio is processed on your local Windows PC. Review the text before adding it to your draft. A cloud model receives text only if you subsequently send it using that mode.</details></section>;
 }
 export function VoiceInputChoice({children,onDraft,disabled=false,conversationId,owner=true,onRecordingStateChange}:{children:ReactNode;onDraft:(text:string)=>void;disabled?:boolean;conversationId?:string|null;owner?:boolean;onRecordingStateChange?:(active:boolean)=>void}){
   const [available,setAvailable]=useState(false);const [local,setLocal]=useState(false);
