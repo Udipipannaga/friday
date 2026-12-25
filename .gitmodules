@@ -1,3 +1,9 @@
 [submodule "third_party/freefall"]
     path = third_party/freefall
     url = https://github.com/walidboulanouar/freefall.git
+[submodule "third_party/open-generative-ai"]
+    path = third_party/open-generative-ai
+    url = https://github.com/Anil-matcha/Open-Generative-AI.git
+[submodule "third_party/openwhispr"]
+    path = third_party/openwhispr
+    url = https://github.com/OpenWhispr/openwhispr.git
