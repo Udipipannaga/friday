@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     desktop_enabled: bool = False
     native_desktop_enabled: bool = False
     freefall_engine_enabled: bool = False
+    openultron_voice_enabled: bool = False
+    openultron_pilot_enabled: bool = False
     local_voice_enabled: bool = False
     whisper_cli: str = ''
     whisper_model: str = ''

@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {OpenUltronPanel} from './OpenUltronPanel';
 import {VoiceControls} from './Voice';
 import {VoiceInputChoice} from './LocalVoice';
 
@@ -135,6 +136,7 @@ export function NativeDesktopPanel() {
       </div>}
     </>}
     <FreefallEnginePanel/>
+    <OpenUltronPanel/>
     <p className="small muted">Calculator and Notepad launch verified in the previous Windows build. New commands require their own real device verification. <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noreferrer noopener">Freefall (MIT)</a></p>
   </article>;
 }

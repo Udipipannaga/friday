@@ -14,7 +14,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
-from . import native_desktop, media, local_voice, freefall_engine
+from . import native_desktop, media, local_voice, freefall_engine, openultron_voice, openultron_pilot
 from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .execution import TERMINAL, event
@@ -414,6 +414,76 @@ def freefall_demo(request: Request, user: User):
     try:
         return freefall_engine.run('demo')
     except freefall_engine.FreefallUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+
+class OpenUltronSpeechInput(BaseModel):
+    text: str = Field(min_length=1, max_length=280)
+
+
+class OpenUltronPilotInput(BaseModel):
+    commands: str = Field(min_length=1, max_length=1500)
+
+
+def openultron_local(request: Request, user: User, enabled: bool):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(enabled, settings.origin, peer):
+        raise HTTPException(409, 'OpenUltron preview is disabled or not a local Windows session.')
+    return peer
+
+
+@app.get('/api/openultron/voice/status')
+def openultron_voice_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    enabled = native_desktop.is_local(settings.openultron_voice_enabled, settings.origin, peer)
+    return openultron_voice.readiness(enabled, settings.origin, peer)
+
+
+@app.post('/api/openultron/voice/speak')
+def openultron_voice_speak(body: OpenUltronSpeechInput, request: Request, user: User):
+    peer = openultron_local(request, user, settings.openultron_voice_enabled)
+    try:
+        data = openultron_voice.synthesize(True, settings.origin, peer, body.text)
+        return Response(data, media_type='audio/wav')
+    except openultron_voice.OpenUltronVoiceError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/openultron/pilot/status')
+def openultron_pilot_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    return {'enabled': native_desktop.is_local(settings.openultron_pilot_enabled, settings.origin, peer),
+            **openultron_pilot.status()}
+
+
+@app.post('/api/openultron/pilot/preview')
+def openultron_pilot_preview(body: OpenUltronPilotInput, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.preview(user.email, body.commands)
+    except openultron_pilot.PilotError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/openultron/pilot/confirm')
+def openultron_pilot_confirm(body: NativeDesktopConfirmation, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.confirm(user.email, body.token)
+    except openultron_pilot.PilotError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/openultron/pilot/cancel')
+def openultron_pilot_cancel(body: NativeDesktopConfirmation, request: Request, user: User):
+    openultron_local(request, user, settings.openultron_pilot_enabled)
+    try:
+        return openultron_pilot.cancel(user.email, body.token)
+    except openultron_pilot.PilotError as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
