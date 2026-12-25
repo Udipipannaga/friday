@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     provider: str = 'openai'
     model: str = ''
     api_key: str = ''
+    local_chat_fallback_enabled: bool = False
     ollama_url: str = 'http://ollama:11434'
     openclaw_url: str = 'http://openclaw:18789'
     openclaw_token: str = ''

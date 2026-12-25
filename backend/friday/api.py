@@ -278,7 +278,7 @@ def status(user: User):
         adapter_capabilities = asdict(providers.provider_capabilities(settings.provider))
     except providers.ProviderError:
         adapter_capabilities = None
-    return {'chat_configured': configured, 'research_configured': configured and bool(settings.search_key),
+    return {'chat_configured': not providers.chat_configuration_missing(), 'local_chat_fallback_enabled': providers.fallback_enabled(), 'research_configured': configured and bool(settings.search_key),
         'source_research_configured': configured,
         'adapter_capabilities': adapter_capabilities, 'model_evaluation': 'not evaluated',
         'provider': settings.provider, 'model': settings.model or 'Not configured',
@@ -525,7 +525,7 @@ def submit_job(s, user, body, kind, conversation_id=None):
         return job_view(existing)
     if not body.text.strip():
         raise HTTPException(422, 'Enter a request.')
-    missing_provider_settings = providers.configuration_missing()
+    missing_provider_settings = providers.chat_configuration_missing() if kind == 'chat' else providers.configuration_missing()
     if missing_provider_settings:
         raise HTTPException(503, 'Configure ' + ', '.join(missing_provider_settings)
                             + ' on the server. No AI response has been simulated.')
@@ -590,7 +590,8 @@ def research(body: ResearchSubmit, user: User, s: DB):
 def job_view(j):
     return {'id': j.id, 'kind': j.kind, 'goal': j.goal, 'status': j.status, 'stage': j.stage,
         'partial': j.partial, 'error': j.error, 'attempts': j.attempts, 'created': j.created,
-        'source_urls': j.checkpoint.get('source_urls', []) if j.kind == 'research' else []}
+        'source_urls': j.checkpoint.get('source_urls', []) if j.kind == 'research' else [],
+        'local_fallback': bool(j.checkpoint.get('local_fallback'))}
 
 
 @app.get('/api/projects')
@@ -607,7 +608,7 @@ def job_detail(id: str, user: User, s: DB):
         'events': [{'id': e.id, 'text': e.text, 'created': e.created} for e in s.scalars(select(db.Event).where(db.Event.job_id == id).order_by(db.Event.id))],
         'sources': [{'position': x.position, 'title': x.title, 'url': x.url, 'error': x.error, 'retrieved': x.retrieved} for x in s.scalars(select(db.Source).where(db.Source.job_id == id).order_by(db.Source.position))],
         'artifact': artifact.content if artifact else None,
-        'usage': {'input_tokens': usage.input_tokens, 'output_tokens': usage.output_tokens, 'status': usage.status, 'model': usage.model} if usage else None}
+        'usage': {'input_tokens': usage.input_tokens, 'output_tokens': usage.output_tokens, 'status': usage.status, 'model': usage.model, 'provider': usage.provider} if usage else None}
 
 
 @app.post('/api/jobs/{id}/cancel')

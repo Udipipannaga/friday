@@ -98,6 +98,7 @@ def run_job(job_id, provider=None, search=None, fetch=None):
     search = search or retrieval.search_web
     fetch = fetch or retrieval.fetch_page
     try:
+        injected_provider = provider is not None
         provider = provider or providers.get_provider()
         while True:
             with db.Session() as s:
@@ -185,11 +186,32 @@ def run_job(job_id, provider=None, search=None, fetch=None):
                     if time.monotonic() - last_save[0] >= 0.3:
                         checkpoint(job_id, token, lambda s, j: setattr(j, 'partial', text if kind == 'chat' else ''))
                         last_save[0] = time.monotonic()
-                result = provider.complete(messages, on_text)
+                used_fallback = False
+                streamed = False
+                def primary_text(text):
+                    nonlocal streamed
+                    streamed = streamed or bool(text)
+                    on_text(text)
+                try:
+                    result = provider.complete(messages, primary_text)
+                except providers.ProviderNotSent:
+                    if injected_provider or kind != 'chat' or streamed or not providers.fallback_enabled():
+                        raise
+                    bounded = providers.fallback_messages(messages)
+                    def reserve_local(s, j):
+                        usage = s.get(db.Usage, job_id)
+                        usage.provider, usage.model = 'ollama', providers.LOCAL_FALLBACK_MODEL
+                        j.checkpoint = {**j.checkpoint, 'local_fallback': True}
+                        j.partial = providers.LOCAL_FALLBACK_LABEL + ' - connecting...'
+                        event(s, j, 'Cloud request was not sent. Opt-in local Ollama backup started; recent context only.')
+                    checkpoint(job_id, token, reserve_local)
+                    used_fallback = True
+                    result = providers.OllamaProvider(fallback=True).complete(
+                        bounded, lambda text: on_text(providers.LOCAL_FALLBACK_LABEL + '\n\n' + text))
                 def save_output(s, j):
                     usage = s.get(db.Usage, job_id)
                     usage.input_tokens, usage.output_tokens, usage.status = result.input_tokens, result.output_tokens, 'reported'
-                    j.checkpoint = {**j.checkpoint, 'model_output': result.text}
+                    j.checkpoint = {**j.checkpoint, 'model_output': (providers.LOCAL_FALLBACK_LABEL + '\n\n' if used_fallback else '') + result.text}
                     j.stage = 'finalize'
                     event(s, j, 'Model response saved; validating result.')
                 checkpoint(job_id, token, save_output)

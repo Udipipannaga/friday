@@ -12,6 +12,10 @@ class ProviderError(Exception):
     pass
 
 
+class ProviderNotSent(ProviderError):
+    """Known failure before request transmission."""
+
+
 @dataclass
 class Result:
     text: str
@@ -60,15 +64,17 @@ class OpenAIProvider:
     capabilities = Capabilities()
     def complete(self, messages, on_text):
         if not settings.api_key or not settings.model:
-            raise ProviderError('Configure FRIDAY_API_KEY and FRIDAY_MODEL on the server.')
+            raise ProviderNotSent('Configure FRIDAY_API_KEY and FRIDAY_MODEL on the server.')
         started = time.monotonic()
         text = ''
+        received_headers = False
         try:
             with httpx.Client(timeout=60, trust_env=False) as client:
                 with client.stream('POST', 'https://api.openai.com/v1/responses',
                     headers={'Authorization': f'Bearer {settings.api_key}'},
                     json={'model': settings.model, 'input': messages, 'store': False,
                           'stream': True, 'max_output_tokens': settings.max_output_tokens}) as response:
+                    received_headers = True
                     if response.status_code != 200:
                         raise ProviderError(f'Model provider returned HTTP {response.status_code}; check configuration or quota.')
                     for line in response.iter_lines():
@@ -91,6 +97,10 @@ class OpenAIProvider:
                             return Result(text, usage.get('input_tokens'), usage.get('output_tokens'))
                         elif data.get('type') in ('error', 'response.failed', 'response.incomplete'):
                             raise ProviderError('Model response failed or was incomplete; partial output is not a completed answer.')
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if not text and not received_headers:
+                raise ProviderNotSent('Could not establish the cloud model connection.') from exc
+            raise ProviderError('Model connection failed after partial output; no automatic retry.') from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise ProviderError('Model connection failed; usage may have occurred. No automatic paid retry.') from exc
         raise ProviderError('Model stream ended without confirmation; outcome uncertain.')
@@ -100,29 +110,34 @@ class OllamaProvider:
     """Stream one response from a private Ollama service, with no cloud fallback."""
     capabilities = Capabilities()
 
+    def __init__(self, *, fallback=False):
+        self.fallback = fallback
+
     def complete(self, messages, on_text):
-        if not settings.model:
+        model = LOCAL_FALLBACK_MODEL if self.fallback else settings.model
+        address = LOCAL_FALLBACK_URL if self.fallback else settings.ollama_url
+        if not model:
             raise ProviderError('Configure FRIDAY_MODEL on the server.')
-        parsed = urlparse(settings.ollama_url)
+        parsed = urlparse(address)
         if (parsed.scheme != 'http' or parsed.hostname not in ('ollama', 'localhost', '127.0.0.1')
                 or parsed.username or parsed.password or parsed.path not in ('', '/')
                 or parsed.query or parsed.fragment):
             raise ProviderError('FRIDAY_OLLAMA_URL must point to the private local Ollama service.')
-        url = settings.ollama_url.rstrip('/') + '/api/chat'
+        url = address.rstrip('/') + '/api/chat'
         started = time.monotonic()
         output = ''
         try:
-            with httpx.Client(timeout=httpx.Timeout(300, connect=10), trust_env=False) as client:
+            with httpx.Client(timeout=httpx.Timeout(60 if self.fallback else 300, connect=5 if self.fallback else 10), trust_env=False) as client:
                 with client.stream('POST', url, json={
-                    'model': settings.model,
+                    'model': model,
                     'messages': messages,
                     'stream': True,
-                    'options': {'num_predict': settings.max_output_tokens},
+                    'options': {'num_predict': min(settings.max_output_tokens, 512), 'num_ctx': 2048} if self.fallback else {'num_predict': settings.max_output_tokens},
                 }) as response:
                     if response.status_code != 200:
                         raise ProviderError(f'Local model returned HTTP {response.status_code}; check model service and selected model.')
                     for line in response.iter_lines():
-                        if time.monotonic() - started > 600:
+                        if time.monotonic() - started > (120 if self.fallback else 600):
                             raise ProviderError('Local model response exceeded its time limit.')
                         if not line:
                             continue
@@ -144,6 +159,35 @@ class OllamaProvider:
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ProviderError('Local model connection failed or returned invalid data; no answer was saved.') from exc
         raise ProviderError('Local model stream ended without a final response.')
+
+
+LOCAL_FALLBACK_MODEL = 'qwen2.5:1.5b'
+LOCAL_FALLBACK_URL = 'http://127.0.0.1:11434'
+LOCAL_FALLBACK_LABEL = 'Local backup (Ollama qwen2.5:1.5b; recent context only)'
+
+
+def fallback_enabled() -> bool:
+    return settings.local_chat_fallback_enabled and settings.provider == 'openai'
+
+
+def chat_configuration_missing() -> list[str]:
+    return [] if fallback_enabled() else configuration_missing()
+
+
+def fallback_messages(messages):
+    if not messages or messages[-1]['role'] != 'user':
+        raise ProviderError('Local backup requires a current user text request.')
+    instruction = messages[0]
+    budget = 4000 - len(instruction['content'])
+    if len(messages[-1]['content']) > budget:
+        raise ProviderError('Request is too long for the local backup. Shorten it and try again.')
+    kept = []
+    for message in reversed(messages[1:]):
+        if len(message['content']) > budget:
+            break
+        kept.insert(0, message)
+        budget -= len(message['content'])
+    return [instruction, *kept]
 
 
 class OpenClawProvider:
