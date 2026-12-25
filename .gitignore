@@ -20,3 +20,5 @@ playwright-report/
 private-evaluation/
 
 /backend/desktop-scratch/
+
+/windows/local-ai-runtime.json

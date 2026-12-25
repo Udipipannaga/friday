@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {VoiceInputChoice} from './LocalVoice';
 
 async function request(path:string, body?:unknown){
   const response=await fetch('/api/openultron/'+path,{
@@ -55,6 +56,11 @@ export function OpenUltronPanel(){
     <h4>Pilot · review before running</h4>
     <p>{pilot?.enabled===true&&pilot?.available===true?'Pilot enabled.':'Launch the OpenUltron Windows preview to enable Pilot.'} Use only allowlisted app commands. No arbitrary keyboard input or shell.</p>
     <label>Commands<textarea rows={3} maxLength={1500} value={commands} onChange={e=>{setCommands(e.target.value);setResult(null);}} disabled={busy||!!preview} placeholder={'open Calculator'}/></label>
+        <VoiceInputChoice disabled={busy||!!preview} conversationId="openultron-pilot" onDraft={draft=>{
+      const cleaned=draft.trim();
+      const launch=/^open (calculator|notepad|vs code)[.!?]?$/i.exec(cleaned);
+      setCommands(launch?'open '+launch[1]:cleaned.slice(0,1500));setResult(null);
+    }}><p className="small muted">Offline dictation requires local Whisper setup. Typed Pilot commands remain available.</p></VoiceInputChoice>
     <div className="prompt-chips"><button disabled={busy||!!preview} onClick={()=>setCommands('open Calculator')}>Calculator</button><button disabled={busy||!!preview} onClick={()=>setCommands('open Notepad')}>Notepad</button><button disabled={busy||!!preview} onClick={()=>setCommands('open VS Code')}>VS Code</button></div>
     <button disabled={busy||!!preview||!commands.trim()||(pilot?.enabled!==true||pilot?.available!==true)} onClick={()=>void act(async()=>{
       setResult(null);const r=await request('pilot/preview',{commands});const p=await r.json();
