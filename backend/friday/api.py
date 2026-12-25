@@ -14,7 +14,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import select, update, func, text
 from sqlalchemy.exc import IntegrityError
 from . import db, providers, physics, operating, study_review, memory, retrieval, desktop
-from . import native_desktop, media, local_voice
+from . import native_desktop, media, local_voice, freefall_engine
 from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .execution import TERMINAL, event
@@ -382,6 +382,38 @@ def native_desktop_confirm(body: NativeDesktopConfirmation, request: Request, us
     try:
         return native_desktop.confirm(user.email, body.token)
     except native_desktop.NativeDesktopError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get('/api/desktop/freefall/status')
+def freefall_status(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    enabled = native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer)
+    return freefall_engine.readiness(enabled)
+
+
+@app.post('/api/desktop/freefall/check')
+def freefall_check(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Freefall engine is disabled or not a local Windows session.')
+    try:
+        return freefall_engine.run('check')
+    except freefall_engine.FreefallUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post('/api/desktop/freefall/demo')
+def freefall_demo(request: Request, user: User):
+    owner_only(user)
+    peer = request.client.host if request.client else None
+    if not native_desktop.is_local(settings.freefall_engine_enabled, settings.origin, peer):
+        raise HTTPException(409, 'Freefall engine is disabled or not a local Windows session.')
+    try:
+        return freefall_engine.run('demo')
+    except freefall_engine.FreefallUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
 
 

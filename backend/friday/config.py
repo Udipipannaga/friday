@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     openclaw_token: str = ''
     desktop_enabled: bool = False
     native_desktop_enabled: bool = False
+    freefall_engine_enabled: bool = False
     local_voice_enabled: bool = False
     whisper_cli: str = ''
     whisper_model: str = ''

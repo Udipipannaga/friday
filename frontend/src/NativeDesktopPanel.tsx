@@ -20,6 +20,50 @@ function describe(step: Step) {
   if (step.action === 'code_file') return 'Create ' + step.filename + ' and open the editor (no execution)';
   return 'Open ' + step.app;
 }
+type EngineReadiness={enabled:boolean; runtime_installed:boolean; source_available:boolean; bridge_available:boolean; mode:string; live_control:boolean};
+type EngineResult={connected:boolean; engine:string; tools:string[]; completed?:boolean; planned_lines?:string[]; input_executed:boolean; screen_capture:boolean; provider:string};
+function FreefallEnginePanel(){
+  const [readiness,setReadiness]=useState<EngineReadiness|null>(null);
+  const [answer,setAnswer]=useState<EngineResult|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const refresh=async()=>{
+    try{
+      const r=await fetch('/api/desktop/freefall/status',{credentials:'include'});
+      if(!r.ok)throw new Error('Freefall status unavailable.');
+      setReadiness(await r.json());
+    }catch(e){setError((e as Error).message);}
+  };
+  useEffect(()=>{void refresh();},[]);
+  const act=async(operation:'check'|'demo')=>{
+    setBusy(true);setError('');setAnswer(null);
+    try{
+      const r=await fetch('/api/desktop/freefall/'+operation,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-Friday-Request':'1'},body:'{}'});
+      const data=await r.json();
+      if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Freefall bridge failed.');
+      setAnswer(data);
+    }catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  };
+  const ready=readiness?.enabled&&readiness.runtime_installed&&readiness.source_available&&readiness.bridge_available;
+  return <section className="settings-card">
+    <h3>Freefall engine · local MCP</h3>
+    <p className="muted">Complete upstream source is pinned. The private runtime connects through its real MCP SDK. This preview uses a simulated desktop and scripted offline demo; no real screen, microphone, paid provider or OS input.</p>
+    <p>Runtime: {readiness?.runtime_installed?'Installed':'Not installed'} · Source: {readiness?.source_available?'Available':'Missing'} · Mode: synthetic dry run</p>
+    {!readiness?.enabled&&<p>To enable on the local Windows preview, set <code>FRIDAY_FREEFALL_ENGINE_ENABLED=true</code> and restart FRIDAY.</p>}
+    {error&&<p role="alert" className="notice error">{error}</p>}
+    <button onClick={()=>void refresh()} disabled={busy}>Refresh status</button>{' '}
+    <button disabled={!ready||busy} onClick={()=>void act('check')}>Check MCP connection</button>{' '}
+    <button disabled={!ready||busy} onClick={()=>void act('demo')}>{busy?'Working…':'Run offline simulation'}</button>
+    {answer&&<div role="status"><strong>{answer.engine} connected · {answer.tools.length} MCP tools</strong>
+      <p>{answer.completed?'Offline simulation completed. No real input executed.':'MCP tool discovery passed.'}</p>
+      {answer.planned_lines&&<pre style={{whiteSpace:'pre-wrap'}}>{answer.planned_lines.join('\n')}</pre>}
+      <details><summary>Available upstream tools</summary><ul>{answer.tools.map(tool=><li key={tool}>{tool}</li>)}</ul></details>
+    </div>}
+    <p className="small muted">Live Freefall control and real model connection are not enabled in this preview.</p>
+  </section>;
+}
+
 export function NativeDesktopPanel() {
   const [status, setStatus] = useState<Status | null>(null);
   const [command, setCommand] = useState('');
@@ -90,6 +134,7 @@ export function NativeDesktopPanel() {
         {result.scratch_path&&<><p>New scratch file: <code>{result.scratch_path}</code></p><p>{result.characters_saved} characters saved. {result.editor? 'Editor: '+result.editor+'.':''} {result.code_executed===false?'Code not executed.':''}</p></>}
       </div>}
     </>}
+    <FreefallEnginePanel/>
     <p className="small muted">Calculator and Notepad launch verified in the previous Windows build. New commands require their own real device verification. <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noreferrer noopener">Freefall (MIT)</a></p>
   </article>;
 }
